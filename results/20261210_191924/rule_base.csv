@@ -1,0 +1,4 @@
+measure,hierarchical,flat_theoretical
+total rules,27,81
+max conditions per rule,2,4
+max rules fired,12,16

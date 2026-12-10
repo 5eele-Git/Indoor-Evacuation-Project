@@ -1,0 +1,6 @@
+,distance,distance,distance,distance,distance,smoke,smoke,smoke,smoke,smoke,crowd,crowd,crowd,crowd,crowd,block,block,block,block,block,ms,ms,ms,ms,ms,cost_ms,cost_ms,cost_ms,cost_ms,cost_ms
+,mean,median,std,min,max,mean,median,std,min,max,mean,median,std,min,max,mean,median,std,min,max,mean,median,std,min,max,mean,median,std,min,max
+algorithm,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+dijkstra,8.413,8.0,3.13,4.0,17.0,0.454,0.0,1.036,0.0,5.625,0.013,0.0,0.105,0.0,0.833,0.032,0.0,0.177,0.0,1.0,0.202,0.182,0.149,0.058,1.003,0.149,0.134,0.116,0.042,0.808
+fuzzy,8.667,8.0,3.515,4.0,21.0,0.287,0.0,0.599,0.0,2.475,0.013,0.0,0.105,0.0,0.833,0.016,0.0,0.126,0.0,1.0,9.368,8.167,5.861,3.033,29.516,9.257,8.073,5.786,2.997,29.067
+weighted,8.476,8.0,3.162,4.0,17.0,0.365,0.0,0.903,0.0,5.625,0.013,0.0,0.105,0.0,0.833,0.032,0.0,0.177,0.0,1.0,0.229,0.218,0.131,0.07,0.586,0.18,0.174,0.104,0.053,0.463

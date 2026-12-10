@@ -1,0 +1,179 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+
+const base = String.fromEnvironment('API', defaultValue: 'http://10.0.2.2:8000');
+const colors = {'dijkstra': Colors.blue, 'weighted': Colors.orange, 'fuzzy': Colors.green};
+
+void main() => runApp(const MaterialApp(home: Home()));
+
+class Home extends StatefulWidget {
+  const Home({super.key});
+  @override
+  State<Home> createState() => _HomeState();
+}
+
+class _HomeState extends State<Home> {
+  int id = 1, floor = 0, step = 0;
+  String algo = 'fuzzy';
+  Map<String, dynamic>? data;
+  String? error;
+  Timer? timer;
+
+  List get path => data!['routes'][algo]['path'];
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    super.dispose();
+  }
+
+  void reset() {
+    timer?.cancel();
+    setState(() => step = 0);
+  }
+
+  void forward() {
+    if (data == null || step >= path.length - 1) {
+      timer?.cancel();
+      return;
+    }
+    setState(() {
+      step++;
+      floor = path[step][0];
+    });
+  }
+
+  Future<void> load() async {
+    reset();
+    setState(() { data = null; error = null; });
+    final wanted = id;
+    try {
+      final r = await http.get(Uri.parse('$base/scenario/$wanted')).timeout(const Duration(seconds: 10));
+      if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
+      if (!mounted || wanted != id) return;
+      setState(() { data = jsonDecode(r.body); floor = data!['start'][0]; });
+    } catch (e) {
+      if (mounted) setState(() => error = 'Backend unavailable: $e');
+    }
+  }
+
+  Future<void> inspect(Offset p, double cell) async {
+    final x = p.dx ~/ cell, y = p.dy ~/ cell;
+    final i = path.indexWhere((n) => n[0] == floor && n[1] == x && n[2] == y);
+    if (i < 0 || path.length < 2) return;
+    final j = i == path.length - 1 ? i - 1 : i;
+    String text;
+    try {
+      final r = await http.get(Uri.parse('$base/reasoning/$id?u=${path[j].join(",")}&v=${path[j + 1].join(",")}'));
+      final d = jsonDecode(r.body);
+      text = 'Inputs: ${d['inputs']}\nSafety: ${d['safety']}\nCost: ${d['cost']}\n';
+      for (final m in ['A', 'B', 'top']) {
+        final t = d['trace'][m];
+        text += '\n$m: output ${t['output']}\nmemberships ${t['memberships']}\n'
+            'fired [term a, term b, result, strength] ${t['fired']}\n';
+      }
+    } catch (e) {
+      text = 'Could not load reasoning: $e';
+    }
+    if (!mounted) return;
+    showModalBottomSheet(context: context, builder: (_) =>
+        SingleChildScrollView(padding: const EdgeInsets.all(16), child: Text(text)));
+  }
+
+  void pick(int n) {
+    id = n;
+    load();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Evacuation demo')),
+        body: data == null
+            ? Center(child: error == null
+                ? const CircularProgressIndicator()
+                : TextButton(onPressed: load, child: Text('$error\nTap to retry')))
+            : ListView(padding: const EdgeInsets.all(8), children: [
+                Row(children: [
+                  IconButton(onPressed: id > 1 ? () => pick(id - 1) : null, icon: const Icon(Icons.chevron_left)),
+                  Text('Scenario $id (${data!['category']})'),
+                  IconButton(onPressed: id < 63 ? () => pick(id + 1) : null, icon: const Icon(Icons.chevron_right)),
+                ]),
+                Wrap(spacing: 6, children: [
+                  for (final a in colors.keys)
+                    ChoiceChip(label: Text(a), selected: a == algo, onSelected: (_) { algo = a; reset(); }),
+                  for (var f = 0; f < data!['floors'].length; f++)
+                    ChoiceChip(label: Text('Floor $f'), selected: f == floor, onSelected: (_) => setState(() => floor = f)),
+                ]),
+                LayoutBuilder(builder: (_, c) {
+                  final cell = c.maxWidth / data!['floors'][0][0].length;
+                  return GestureDetector(
+                    onTapUp: (t) => inspect(t.localPosition, cell),
+                    child: CustomPaint(
+                        size: Size(c.maxWidth, cell * data!['floors'][0].length),
+                        painter: Plan(data!, floor, algo, step)),
+                  );
+                }),
+                Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  IconButton(icon: const Icon(Icons.play_arrow), onPressed: () {
+                    timer?.cancel();
+                    timer = Timer.periodic(const Duration(milliseconds: 400), (_) => forward());
+                  }),
+                  IconButton(icon: const Icon(Icons.pause), onPressed: () => timer?.cancel()),
+                  IconButton(icon: const Icon(Icons.skip_next), onPressed: forward),
+                  IconButton(icon: const Icon(Icons.replay), onPressed: reset),
+                ]),
+                for (final e in data!['routes'].entries)
+                  Text('${e.key}: distance ${e.value['distance']}, smoke ${e.value['smoke']}, '
+                      'crowd ${e.value['crowd']}, block ${e.value['block']}, ${e.value['ms']} ms'),
+              ]),
+      );
+}
+
+class Plan extends CustomPainter {
+  Plan(this.d, this.floor, this.algo, this.step);
+  final Map<String, dynamic> d;
+  final int floor, step;
+  final String algo;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final List rows = d['floors'][floor];
+    final s = size.width / rows[0].length;
+    Offset mid(List n) => Offset((n[1] + .5) * s, (n[2] + .5) * s);
+    for (var y = 0; y < rows.length; y++) {
+      for (var x = 0; x < rows[y].length; x++) {
+        final String c = rows[y][x];
+        final rect = Rect.fromLTWH(x * s, y * s, s, s);
+        var color = c == '#' ? Colors.black87 : Colors.grey.shade200;
+        final h = d['heat']['$floor,$x,$y'];
+        if (h != null) color = Color.lerp(Colors.yellow.shade200, Colors.red, (h as num).toDouble())!;
+        canvas.drawRect(rect, Paint()..color = color);
+        if ('EDS'.contains(c)) {
+          final t = TextPainter(
+              text: TextSpan(text: c, style: TextStyle(color: Colors.black, fontSize: s * .7)),
+              textDirection: TextDirection.ltr)..layout();
+          t.paint(canvas, rect.topLeft + Offset(s * .25, s * .1));
+        }
+      }
+    }
+    final List p = d['routes'][algo]['path'];
+    for (var i = 1; i < p.length; i++) {
+      if (p[i][0] == floor && p[i - 1][0] == floor) {
+        canvas.drawLine(mid(p[i - 1]), mid(p[i]), Paint()..color = colors[algo]!..strokeWidth = 3);
+      }
+    }
+    final List at = p.isEmpty ? d['start'] : p[step];
+    if (at[0] == floor) canvas.drawCircle(mid(at), s * .35, Paint()..color = Colors.purple);
+  }
+
+  @override
+  bool shouldRepaint(Plan old) => true;
+}

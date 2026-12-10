@@ -1,0 +1,8 @@
+networkx
+numpy
+matplotlib
+pytest
+fastapi
+uvicorn
+httpx
+pandas
