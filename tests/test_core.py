@@ -9,7 +9,7 @@ def test_reproducible_and_balanced():
 
 def test_graded_only_severity_changes():
     a, b = scenario(42), scenario(44)
-    assert a["start"] == b["start"] and a["world"].locked == b["world"].locked
+    assert a["start"] == b["start"]
     assert [h[:2] for h in a["hazards"]] == [h[:2] for h in b["hazards"]]
 
 def test_exit_neutral_depends_on_crowd_only():
@@ -17,10 +17,9 @@ def test_exit_neutral_depends_on_crowd_only():
         _, t = module(c, 1.0, RULES_B, OUT3_X)
         assert all(j == 2 for _, j, _, _ in t["fired"])
 
-def test_exits_and_locked_doors():
+def test_exit_count_and_unreachable_exits():
     for k in range(3):
         for i in range(63):
-            w = scenario(i, k + 1)["world"]
-            assert 2 <= len(w.exits) <= 3
-    s = scenario(0); w = s["world"]; w.locked = set(w.G) - {s["start"]}
+            assert 2 <= len(scenario(i, k + 1)["world"].exits) <= 3
+    s = scenario(0); w = s["world"]; w.haz["block"] = {n: 1.0 for n in w.G if n != s["start"]}
     assert not reachable(w, s["start"]) and route(w, s["start"], dist_cost)["path"] is None

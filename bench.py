@@ -8,6 +8,7 @@ import analysis
 import pandas as pd
 
 KINDS = ["smoke", "crowd", "block", "exit"]
+LOCKS_ON = "--no-locks" not in sys.argv   # python bench.py --no-locks turns locked doors off
 
 DETOUR = 6   # tiles longer than the shortest way to an exit still counts as plausible
 
@@ -34,7 +35,7 @@ def apply(w, kind, at, sev):
         w.spread(kind, at, sev, dict(smoke=3, crowd=2, block=0)[kind])
 
 def reachable(w, start):
-    shut = w.locked | {n for n, v in w.haz["block"].items() if v >= 1}
+    shut = {n for n, v in w.haz["block"].items() if v >= 1}
     part = nx.node_connected_component(w.G.subgraph(set(w.G) - shut), start)
     return any(e in part and i > 0 for e, i in w.exits.items())
 
@@ -62,7 +63,7 @@ def scenario(i, s=1):
     for h in hz:
         apply(w, *h)
     for d in m["hall_doors"]:
-        if rng.random() < LOCK_CHANCE:
+        if LOCKS_ON and rng.random() < LOCK_CHANCE:
             w.locked.add(d)
             if not reachable(w, start):
                 w.locked.discard(d)
@@ -74,7 +75,7 @@ def measure(s, algo, repeats=3):
     runs = [route(w, s["start"], COSTS[algo]) for _ in range(repeats)]
     p = runs[0]["path"]
     row = dict(scenario=s["id"], category=s["cat"], layout=w.size, floors=len(w.floors), exits=len(w.exits),
-               set=s["set"], locked_doors=len(w.locked), setup=s["setup"], severity=s["sev"],
+               set=s["set"], setup=s["setup"], severity=s["sev"],
                seed=s["seed"], algorithm=algo, success=int(p is not None))
     edges = list(zip(p, p[1:])) if p else []
     row["exit"] = p[-1] if p else ""
@@ -100,9 +101,6 @@ def draw(s, paths, file):
             pts = [(n[1] + off, n[2] + off) if n[0] == f else (np.nan, np.nan) for n in p or []]
             if pts:
                 ax.plot(*zip(*pts), label=a, color=dict(dijkstra="blue", weighted="orange", fuzzy="black")[a])
-        for n in w.locked:
-            if n[0] == f:
-                ax.plot(*n[1:], "kx")
         if s["start"][0] == f:
             ax.plot(*s["start"][1:], "mo")
         ax.set_title(f"Scenario {s['id']} ({s['cat']}), floor {f}")

@@ -10,7 +10,7 @@ Windows:
 Outputs go to results/<timestamp>/.
 
 Assumptions to review: 4-neighbour movement; stair cost 3; edge hazard = max of its two tiles;
-exit zone 3 edges; 3 seed sets of 63; 2-3 exits; start at least 60% of the farthest room distance; corridor doors lock with 15% chance; failed exits are not destinations and add no zone penalty; weights 1 each so both
+exit zone 3 edges; 3 seed sets of 63; 2-3 exits; start at least 60% of the farthest room distance; failed exits are not destinations and add no zone penalty; weights 1 each so both
 hazard-aware models have a cost multiplier of at most 5; hazards are static spreads, not fire physics.
 Freeze these before the final run.
 

@@ -39,8 +39,8 @@ def show(i: int, s: int = 1):
     for m in w.haz.values():
         for n, v in m.items():
             heat[",".join(map(str, n))] = max(v, heat.get(",".join(map(str, n)), 0))
-    return dict(category=s["cat"], floors=[["".join(r) for r in f] for f in w.floors], locked=[",".join(map(str, n)) for n in w.locked],
-                start=s["start"], heat=heat, routes=routes,
+    return dict(category=s["cat"], floors=[["".join(r) for r in f] for f in w.floors],
+                start=s["start"], locked=[",".join(map(str, n)) for n in w.locked], heat=heat, routes=routes,
                 exits=[dict(at=e, integrity=v) for e, v in w.exits.items()])
 
 @app.get("/reasoning/{i}")

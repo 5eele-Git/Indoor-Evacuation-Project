@@ -7,10 +7,12 @@ STAIR_COST, EXIT_ZONE, K = 3.0, 3, 4.0   # frozen parameters
 WEIGHTS = dict(smoke=1, block=1, crowd=1, exit=1)  # sums to K: same cost range as fuzzy
 
 SIZES = ("small", "medium", "two-floor")
-LOCK_CHANCE = 0.15
+
+LOCK_CHANCE = 0.15   # chance each corridor door is locked (switch: bench.py LOCKS_ON / --no-locks)
 
 def make_map(seed, size):
-    """Seeded building: corridors with loops, one door per room, a lobby, doors across corridors."""
+    """Seeded building. Rooms have one door and four walls; upper and lower rooms share column
+    splits so a lobby removes whole rooms; corridor doors are fire doors beside a junction only."""
     rng = random.Random(seed)
     W, halls = (25, 2) if size == 0 else (31, 3)
     H = 2 + halls + 7 * (halls - 1)
@@ -26,35 +28,32 @@ def make_map(seed, size):
         for k in range(halls - 1):
             top = 1 + 8 * k
             for a, b in zip(conns, conns[1:]):
-                for rows, door in (((top + 2, top + 3), top + 1), ((top + 5, top + 6), top + 7)):
-                    x = a + 2
-                    while b - 1 - x >= 2:
-                        w = min(rng.randint(3, 6), b - 1 - x)
-                        if b - 1 - x - w < 3:
-                            w = b - 1 - x
-                        for y in rows:
+                cols, x = [], a + 2
+                while b - 1 - x >= 2:
+                    w = min(rng.randint(3, 6), b - 1 - x)
+                    if b - 1 - x - w < 3:
+                        w = b - 1 - x
+                    cols.append((x, w))
+                    x += w + 1
+                for rws, door in (((top + 2, top + 3), top + 1), ((top + 5, top + 6), top + 7)):
+                    for x, w in cols:
+                        for y in rws:
                             for cx in range(x, x + w):
                                 g[y][cx] = "."
                                 rooms.append((f, cx, y))
                         g[door][x + rng.randrange(w)] = "D"
-                        spans.append((top, x, w))
-                        x += w + 1
-        top, x, w = rng.choice(spans)              # lobby joining two corridors
+                spans += [(top, x, w) for x, w in cols]
+        top, x, w = rng.choice(spans)              # lobby: whole rooms become one open space
         for y in range(top + 1, top + 8):
             for cx in range(x, x + w):
                 g[y][cx] = "."
                 if (f, cx, y) in rooms:
                     rooms.remove((f, cx, y))
-        for y, row in enumerate(g):                # a doorway beside the lobby needs both walls
-            for x, c in enumerate(row):
-                if c == "D" and not row[x-1] == row[x+1] == "#":
-                    row[x] = "."
-        spots = [(x, 1 + 8 * k) for k in range(halls) for x in range(2, W - 2)
-                 if g[8 * k][x] == g[2 + 8 * k][x] == "#" and g[1 + 8 * k][x-1] == g[1 + 8 * k][x+1] == "."]
+        spots = [(c + dx, 1 + 8 * k) for k in range(halls) for c in conns for dx in (-1, 1)
+                 if 2 <= c + dx < W - 2 and g[8 * k][c + dx] == g[2 + 8 * k][c + dx] == "#"]
         for x, y in rng.sample(spots, min(2 * halls, len(spots))):
-            if g[y][x-1] == g[y][x+1] == ".":
-                g[y][x] = "D"
-                hall_doors.append((f, x, y))
+            g[y][x] = "D"
+            hall_doors.append((f, x, y))
         if size == 2:
             g[1][1] = g[H - 2][W - 2] = "S"
         floors.append(g)
@@ -91,7 +90,8 @@ class World:
         self.floors = [[r[:] for r in f] for f in m["floors"]]
         for x, y in exits:
             self.floors[0][y][x] = "E"
-        self.size, self.G, self.locked = m["size"], build(self.floors), set()
+        self.size, self.G = m["size"], build(self.floors)
+        self.locked = set()
         self.adj = self.adj_start = None
         self.exits = {n: 1.0 for n, t in self.G.nodes(data="tile") if t == "E"}
         self.haz = {k: {} for k in ("smoke", "crowd", "block")}
@@ -203,7 +203,7 @@ def route(w, start, cost):
             path.reverse()
             break
         for v, tiles in w.adj[u]:
-            if v in w.locked or w.haz["block"].get(v, 0) >= 1:     # locked or fully blocked
+            if v in w.locked or w.haz["block"].get(v, 0) >= 1:   # locked or fully blocked
                 continue
             t = time.perf_counter()
             d = sum(w.G[a][b]["d"] for a, b in zip(tiles, tiles[1:]))

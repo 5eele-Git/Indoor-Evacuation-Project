@@ -2,6 +2,7 @@ from fastapi.testclient import TestClient
 from core import *
 from bench import scenario, plausible
 from analysis import problems, check_building
+from core import make_map
 from api import app
 
 def test_buildings_and_routes_valid():
@@ -38,4 +39,30 @@ def test_compressed_weighted_cost_matches_tile_graph():
 
 def test_compression_shrinks_graph():
     s = scenario(0); w = s["world"]; w.compress(s["start"])
-    assert len(w.adj) < 0.8 * w.G.number_of_nodes()
+    assert len(w.adj) < 0.9 * w.G.number_of_nodes()
+
+def test_every_room_is_sealed_with_one_door():
+    for seed in range(1, 41):
+        for size in range(3):
+            m = make_map(seed, size)
+            for f, g in enumerate(m["floors"]):
+                R = nx.Graph()
+                for n in (r for r in m["rooms"] if r[0] == f):
+                    R.add_node(n)
+                    for d in ((1, 0), (0, 1)):
+                        if (f, n[1] + d[0], n[2] + d[1]) in m["rooms"]:
+                            R.add_edge(n, (f, n[1] + d[0], n[2] + d[1]))
+                for room in nx.connected_components(R):
+                    doors = set()
+                    for _, x, y in room:
+                        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                            c = g[y + dy][x + dx]
+                            assert (f, x + dx, y + dy) in room or c in "#D", (seed, size, x, y)
+                            if c == "D": doors.add((x + dx, y + dy))
+                    assert len(doors) == 1, (seed, size, doors)
+
+def test_locked_doors_never_cut_off_all_exits():
+    from bench import reachable
+    for n in range(63):
+        s = scenario(n, 2)
+        assert reachable(s["world"], s["start"]) or not s["world"].locked

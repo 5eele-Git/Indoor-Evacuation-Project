@@ -50,8 +50,8 @@ def check_building(floors):
 
 def record(s):
     w = s["world"]
-    return dict(id=s["id"], category=s["cat"], seed=s["seed"], layout=w.size, grid=w.floors, locked=list(w.locked), set=s["set"],
-                start=s["start"], nodes=w.G.number_of_nodes(), edges=w.G.number_of_edges(),
+    return dict(id=s["id"], category=s["cat"], seed=s["seed"], layout=w.size, grid=w.floors, set=s["set"],
+                start=s["start"], locked=[list(n) for n in w.locked], nodes=w.G.number_of_nodes(), edges=w.G.number_of_edges(),
                 exits=[[e, v] for e, v in w.exits.items()],
                 hazards={k: [[n, v] for n, v in m.items()] for k, m in w.haz.items()})
 
