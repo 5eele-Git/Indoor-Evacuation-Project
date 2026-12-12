@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
-const base = String.fromEnvironment('API', defaultValue: 'http://10.0.2.2:8000');
+const base = String.fromEnvironment('API', defaultValue: 'http://10.0.2.2:8765');
 const colors = {'dijkstra': Colors.blue, 'weighted': Colors.orange, 'fuzzy': Colors.green};
 
 void main() => runApp(const MaterialApp(home: Home()));
@@ -16,7 +16,9 @@ class Home extends StatefulWidget {
 
 class _HomeState extends State<Home> {
   int id = 1, floor = 0, step = 0;
-  String algo = 'fuzzy';
+  int seedSet = 1;
+  String algo = 'fuzzy', filter = 'all';
+  List<int> ids = List.generate(63, (i) => i + 1);
   Map<String, dynamic>? data;
   String? error;
   Timer? timer;
@@ -54,11 +56,11 @@ class _HomeState extends State<Home> {
   Future<void> load() async {
     reset();
     setState(() { data = null; error = null; });
-    final wanted = id;
+    final wanted = id, wantedSet = seedSet;
     try {
-      final r = await http.get(Uri.parse('$base/scenario/$wanted')).timeout(const Duration(seconds: 10));
+      final r = await http.get(Uri.parse('$base/scenario/$wanted?s=$wantedSet')).timeout(const Duration(seconds: 10));
       if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
-      if (!mounted || wanted != id) return;
+      if (!mounted || wanted != id || wantedSet != seedSet) return;
       setState(() { data = jsonDecode(r.body); floor = data!['start'][0]; });
     } catch (e) {
       if (mounted) setState(() => error = 'Backend unavailable: $e');
@@ -72,7 +74,7 @@ class _HomeState extends State<Home> {
     final j = i == path.length - 1 ? i - 1 : i;
     String text;
     try {
-      final r = await http.get(Uri.parse('$base/reasoning/$id?u=${path[j].join(",")}&v=${path[j + 1].join(",")}'));
+      final r = await http.get(Uri.parse('$base/reasoning/$id?u=${path[j].join(",")}&v=${path[j + 1].join(",")}&s=$seedSet'));
       final d = jsonDecode(r.body);
       text = 'Inputs: ${d['inputs']}\nSafety: ${d['safety']}\nCost: ${d['cost']}\n';
       for (final m in ['A', 'B', 'top']) {
@@ -86,6 +88,28 @@ class _HomeState extends State<Home> {
     if (!mounted) return;
     showModalBottomSheet(context: context, builder: (_) =>
         SingleChildScrollView(padding: const EdgeInsets.all(16), child: Text(text)));
+  }
+
+  Future<void> applyFilter(int s, String f) async {
+    var list = List.generate(63, (i) => i + 1);
+    try {
+      if (f != 'all') {
+        final r = await http.get(Uri.parse('$base/differences?s=$s'));
+        list = List<int>.from(jsonDecode(r.body)[f]);
+      }
+    } catch (e) {
+      if (mounted) setState(() { data = null; error = 'Backend unavailable: $e'; });
+      return;
+    }
+    if (!mounted) return;
+    if (list.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No scenarios differ')));
+      return;
+    }
+    seedSet = s;
+    filter = f;
+    ids = list;
+    pick(ids.contains(id) ? id : ids.first);
   }
 
   void pick(int n) {
@@ -102,9 +126,19 @@ class _HomeState extends State<Home> {
                 : TextButton(onPressed: load, child: Text('$error\nTap to retry')))
             : ListView(padding: const EdgeInsets.all(8), children: [
                 Row(children: [
-                  IconButton(onPressed: id > 1 ? () => pick(id - 1) : null, icon: const Icon(Icons.chevron_left)),
+                  IconButton(onPressed: ids.indexOf(id) > 0 ? () => pick(ids[ids.indexOf(id) - 1]) : null, icon: const Icon(Icons.chevron_left)),
                   Text('Scenario $id (${data!['category']})'),
-                  IconButton(onPressed: id < 63 ? () => pick(id + 1) : null, icon: const Icon(Icons.chevron_right)),
+                  IconButton(onPressed: ids.indexOf(id) < ids.length - 1 ? () => pick(ids[ids.indexOf(id) + 1]) : null, icon: const Icon(Icons.chevron_right)),
+                ]),
+                Wrap(spacing: 12, children: [
+                  DropdownButton<int>(value: seedSet, onChanged: (v) => applyFilter(v!, filter), items: [
+                    for (var s = 1; s <= 10; s++) DropdownMenuItem(value: s, child: Text('Seed set $s'))
+                  ]),
+                  DropdownButton<String>(value: filter, onChanged: (v) => applyFilter(seedSet, v!), items: const [
+                    DropdownMenuItem(value: 'all', child: Text('All scenarios')),
+                    DropdownMenuItem(value: 'any', child: Text('Any routes differ')),
+                    DropdownMenuItem(value: 'weighted_fuzzy', child: Text('Weighted vs fuzzy differ')),
+                  ]),
                 ]),
                 Wrap(spacing: 6, children: [
                   for (final a in colors.keys)
@@ -155,7 +189,8 @@ class Plan extends CustomPainter {
         var color = c == '#' ? Colors.black87 : Colors.grey.shade200;
         final h = d['heat']['$floor,$x,$y'];
         if (h != null) color = Color.lerp(Colors.yellow.shade200, Colors.red, (h as num).toDouble())!;
-        canvas.drawRect(rect, Paint()..color = color);
+        final locked = d['locked'].contains('$floor,$x,$y');
+        canvas.drawRect(rect, Paint()..color = locked ? Colors.brown : color);
         if ('EDS'.contains(c)) {
           final t = TextPainter(
               text: TextSpan(text: c, style: TextStyle(color: Colors.black, fontSize: s * .7)),
