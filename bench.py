@@ -28,12 +28,28 @@ def plausible(w, start):
         tiles |= {n for n in w.G if ds[n] + de[n] <= ds[e] + DETOUR}
     return tiles, ds
 
+RADIUS = dict(smoke=3, crowd=2, block=0)
+
+def bypass(w, start, banned):
+    """Can the evacuee still reach a working exit without touching the banned tiles?"""
+    H = w.G.subgraph(set(w.G) - banned)
+    return start in H and any(e in H and w.exits[e] > 0 and nx.has_path(H, start, e) for e in w.exits)
+
+def sound(w, start, kind, at, hop):
+    """A hazard must start a few tiles away from the evacuee and must not seal the only way out."""
+    return hop[at] > max(2, RADIUS[kind]) and bypass(w, start, {at})
+
 def place(w, rng, kind, start):
     tiles, ds = plausible(w, start)
     if kind == "exit":
         return (kind, rng.choice(sorted(w.exits, key=ds.get)[:2]))
     ok = {"smoke": ".", "crowd": "D.S", "block": "D."}[kind]
-    return (kind, rng.choice(sorted(n for n in tiles if w.G.nodes[n]["tile"] in ok and ds[n] > 1)))
+    pool, hop = sorted(n for n in tiles if w.G.nodes[n]["tile"] in ok and ds[n] > 1), ds
+    for _ in range(40):                      # first draw is unchanged; only unsafe draws are re-drawn
+        at = rng.choice(pool)
+        if sound(w, start, kind, at, hop):
+            break
+    return (kind, at)
 
 def apply(w, kind, at, sev):
     if kind == "exit":
@@ -54,24 +70,30 @@ def stack(w, rng, hz, start):
 ALLOWED = {"smoke": ".", "crowd": "D.S", "block": "D."}
 
 def along(w, rng, start, kinds, sevs, path, middle=False):
-    """Hazards on tiles of the distance-only route; an exit hazard damages the route's exit."""
-    out = []
+    """Hazards on tiles of the distance-only route, kept clear of the start and never sealing the way out."""
+    out, hop = [], nx.single_source_shortest_path_length(w.G, start)
     for k, sv in zip(kinds, sevs):
         if k == "exit":
             out.append((k, path[-1], sv)); continue
-        ok = [t for t in path[1:-1] if w.G.nodes[t]["tile"] in ALLOWED[k]] or path[1:-1] or path[1:]
-        at = ok[len(ok) // 2] if middle else rng.choice(ok)
-        if k == "block" and sv >= 1:      # never seal the only way out: soften to a partial block
-            H = w.G.subgraph(set(w.G) - {at})
-            if not any(e in H and start in H and nx.has_path(H, start, e) for e in w.exits):
-                sv = 0.9
-        out.append((k, at, sv))
+        r = RADIUS[k]
+        cand = [t for t in path[1:-1] if hop[t] > max(2, r)]
+        cand = [t for t in cand if w.G.nodes[t]["tile"] in ALLOWED[k]] or cand
+        if middle:
+            cand.sort(key=lambda t: abs(path.index(t) - len(path) // 2))
+        else:
+            rng.shuffle(cand)
+        zone = lambda t: set(nx.single_source_shortest_path_length(w.G, t, r))
+        at = next((t for t in cand if bypass(w, start, zone(t))), None)      # prefer a fully clean detour
+        at = at or next((t for t in cand if bypass(w, start, {t})), None)    # else at least a way round the tile
+        if at is not None:
+            out.append((k, at, sv))
     return out
 
 def cut(w, start):
     """A ring of hazards, one hop-distance out from the start, that every route to an exit crosses."""
     hop = nx.single_source_shortest_path_length(w.G, start)
-    d = max(1, min(hop[e] for e in w.exits) // 2)
+    dmin = min(hop[e] for e in w.exits)
+    d = max(1, min(dmin - 1, max(3, dmin // 2)))
     ring = sorted(n for n, h in hop.items() if h == d)
     return [(("smoke", "crowd", "block")[i % 3], n, 0.5) for i, n in enumerate(ring)] + \
            [("exit", min(w.exits, key=hop.get), 0.5)]

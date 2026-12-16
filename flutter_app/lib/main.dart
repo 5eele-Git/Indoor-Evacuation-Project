@@ -181,6 +181,7 @@ class Plan extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final List rows = d['floors'][floor];
     final s = size.width / rows[0].length;
+    final ex = {for (final e in d['exits']) '${e['at'][0]},${e['at'][1]},${e['at'][2]}': (e['integrity'] as num).toDouble()};
     Offset mid(List n) => Offset((n[1] + .5) * s, (n[2] + .5) * s);
     for (var y = 0; y < rows.length; y++) {
       for (var x = 0; x < rows[y].length; x++) {
@@ -189,6 +190,10 @@ class Plan extends CustomPainter {
         var color = c == '#' ? Colors.black87 : Colors.grey.shade200;
         final h = d['heat']['$floor,$x,$y'];
         if (h != null) color = Color.lerp(Colors.yellow.shade200, Colors.red, (h as num).toDouble())!;
+        if (c == 'E') {
+          final dmg = 1 - (ex['$floor,$x,$y'] ?? 1.0);
+          if (dmg > 0) color = Color.lerp(Colors.yellow.shade200, Colors.red, dmg)!;
+        }
         final locked = d['locked'].contains('$floor,$x,$y');
         canvas.drawRect(rect, Paint()..color = locked ? Colors.brown : color);
         if ('EDS'.contains(c)) {

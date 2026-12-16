@@ -1,0 +1,4 @@
+pair,different_exit_pct
+dijkstra vs weighted,22.2
+dijkstra vs fuzzy,27.0
+weighted vs fuzzy,7.9

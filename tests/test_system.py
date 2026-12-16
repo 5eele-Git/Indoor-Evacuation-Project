@@ -84,3 +84,12 @@ def test_placement_modes():
         c = scenario(37, s); w = c["world"]                   # multiple, "cut" group
         H = w.G.subgraph(set(w.G) - {at for k, at, _ in c["hazards"] if k != "exit"})
         assert not any(e in H and c["start"] in H and nx.has_path(H, c["start"], e) for e in w.exits)
+
+def test_hazards_start_clear_and_never_seal():
+    from bench import sound
+    for n in range(189):
+        s = scenario(n % 63, n // 63 + 1); w = s["world"]
+        if 35 <= n % 63 < 42:
+            continue                                   # the wall group is meant to cross every route
+        hop = nx.single_source_shortest_path_length(w.G, s["start"])
+        assert all(sound(w, s["start"], k, at, hop) for k, at, _ in s["hazards"] if k != "exit")
