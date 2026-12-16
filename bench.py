@@ -15,7 +15,8 @@ KINDS = ["smoke", "crowd", "block", "exit"]
 #   cut    = a wall of hazards that every route must cross (multiple only)
 PLACEMENT = dict(single=("random", "path", "middle"), multiple=("random", "path", "cut"), graded=("path",))
 STACK = dict(chance=0.0, kinds=("crowd", "exit"), categories=("multiple",))
-LOCKS_ON = "--no-locks" not in sys.argv   # python bench.py --no-locks turns locked doors off
+
+LOCKS_ON = False # off my default, doesnt really serve much purpose, gives doors a chance to be locked, but the evacuee can still reach an exit
 
 DETOUR = 6   # tiles longer than the shortest way to an exit still counts as plausible
 
