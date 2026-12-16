@@ -93,3 +93,10 @@ def test_hazards_start_clear_and_never_seal():
             continue                                   # the wall group is meant to cross every route
         hop = nx.single_source_shortest_path_length(w.G, s["start"])
         assert all(sound(w, s["start"], k, at, hop) for k, at, _ in s["hazards"] if k != "exit")
+
+def test_every_scenario_has_a_real_way_out():
+    for n in range(189):
+        s = scenario(n % 63, n // 63 + 1); w = s["world"]
+        shut = w.locked | {t for t, v in w.haz["block"].items() if v >= 1}
+        H = w.G.subgraph(set(w.G) - shut)
+        assert any(w.exits[e] > 0 and e in H and nx.has_path(H, s["start"], e) for e in w.exits), n

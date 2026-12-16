@@ -99,7 +99,7 @@ def cut(w, start):
            [("exit", min(w.exits, key=hop.get), 0.5)]
 
 def reachable(w, start):
-    shut = {n for n, v in w.haz["block"].items() if v >= 1}
+    shut = w.locked | {n for n, v in w.haz["block"].items() if v >= 1}
     part = nx.node_connected_component(w.G.subgraph(set(w.G) - shut), start)
     return any(e in part and i > 0 for e, i in w.exits.items())
 
@@ -107,7 +107,7 @@ def scenario(i, s=1):
     """Scenario i (0-62) of seed set s (1-3). Each set has its own three buildings."""
     cat, j = ["single", "multiple", "graded"][i // 21], i % 21
     setup = j // 3
-    size = (setup + s - 1) % 3 if cat == "graded" else j // 7
+    size = (setup + s - 1) % 3 if cat == "graded" else j % 3
     seed = s * 10000 + (42 + setup if cat == "graded" else i)
     rng = random.Random(seed)
     m = make_map(s * 10 + size, size)
