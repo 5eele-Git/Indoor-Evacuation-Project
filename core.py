@@ -175,6 +175,29 @@ def infer(h):
 BEST = infer(dict(smoke=0, block=0, crowd=0, exit=1))[0]
 WORST = infer(dict(smoke=1, block=1, crowd=1, exit=0))[0]
 
+# ---- optional lookup-table version of the same fuzzy model (identical rules, precomputed outputs)
+_T = []
+def _tables():
+    if not _T:
+        G = np.linspace(0, 1, 101)
+        for rules, outs in ((RULES_A, OUT3_X), (RULES_B, OUT3_X), (RULES_TOP, OUT5_X)):
+            _T.append([[module(a, b, rules, outs)[0] for b in G] for a in G])
+    return _T
+
+def _look(T, a, b):                       # bilinear interpolation between grid points
+    x, y = min(max(a, 0), 1) * 100, min(max(b, 0), 1) * 100
+    i, j = min(int(x), 99), min(int(y), 99)
+    fx, fy = x - i, y - j
+    return (T[i][j] * (1 - fx) * (1 - fy) + T[i + 1][j] * fx * (1 - fy)
+            + T[i][j + 1] * (1 - fx) * fy + T[i + 1][j + 1] * fx * fy)
+
+def infer_fast(h):
+    A, B, T = _tables()
+    return _look(T, _look(A, h["smoke"], h["block"]), _look(B, h["crowd"], h["exit"]))
+
+def fuzzy_cost_fast(d, h):
+    return d * (1 + K * max(0, (BEST - infer_fast(h)) / (BEST - WORST)))
+
 def dist_cost(d, h): return d
 def weighted_cost(d, h):
     return d * (1 + sum(WEIGHTS[k] * h[k] for k in ("smoke", "crowd", "block"))

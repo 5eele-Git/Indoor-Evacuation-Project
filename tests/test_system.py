@@ -13,6 +13,8 @@ def test_buildings_and_routes_valid():
 
 def test_hazards_on_plausible_tiles():
     for i in range(63):
+        if 35 <= i < 42:
+            continue                           # "cut" scenarios are walls across every route
         s = scenario(i)
         tiles, _ = plausible(s["world"], s["start"])
         assert all(at in tiles for k, at, _ in s["hazards"] if k != "exit")
@@ -66,3 +68,19 @@ def test_locked_doors_never_cut_off_all_exits():
     for n in range(63):
         s = scenario(n, 2)
         assert reachable(s["world"], s["start"]) or not s["world"].locked
+
+def test_stacking_option_places_kinds_together():
+    import bench
+    old = bench.STACK
+    bench.STACK = dict(chance=1.0, kinds=("smoke", "crowd"), categories=("multiple",))
+    try:
+        h = {k: at for k, at, _ in bench.scenario(21)["hazards"]}
+        assert h["smoke"] == h["crowd"]
+    finally:
+        bench.STACK = old
+
+def test_placement_modes():
+    for s in (1, 2, 3):
+        c = scenario(37, s); w = c["world"]                   # multiple, "cut" group
+        H = w.G.subgraph(set(w.G) - {at for k, at, _ in c["hazards"] if k != "exit"})
+        assert not any(e in H and c["start"] in H and nx.has_path(H, c["start"], e) for e in w.exits)

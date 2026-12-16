@@ -8,6 +8,13 @@ import analysis
 import pandas as pd
 
 KINDS = ["smoke", "crowd", "block", "exit"]
+# Hazard stacking (experiment 3). chance 0 = off, 1 = guaranteed. kinds are placed on the same spot
+# (an "exit" in kinds damages the exit nearest the start and the others go beside it).
+# Where hazards go, per group of 7 scenarios within each category of 21:
+#   random = anywhere plausible | path = on the distance-only route | middle = on that route's centre
+#   cut    = a wall of hazards that every route must cross (multiple only)
+PLACEMENT = dict(single=("random", "path", "middle"), multiple=("random", "path", "cut"), graded=("path",))
+STACK = dict(chance=0.0, kinds=("crowd", "exit"), categories=("multiple",))
 LOCKS_ON = "--no-locks" not in sys.argv   # python bench.py --no-locks turns locked doors off
 
 DETOUR = 6   # tiles longer than the shortest way to an exit still counts as plausible
@@ -34,6 +41,41 @@ def apply(w, kind, at, sev):
     else:
         w.spread(kind, at, sev, dict(smoke=3, crowd=2, block=0)[kind])
 
+def stack(w, rng, hz, start):
+    kinds, (tiles, ds) = STACK["kinds"], plausible(w, start)
+    sev = {k: v for k, _, v in hz}
+    e = min(w.exits, key=ds.get)
+    if "exit" in kinds:
+        anchor = rng.choice(sorted(t for t in w.zone[e] if t != start and w.G.nodes[t]["tile"] in ".D"))
+    else:
+        anchor = place(w, rng, kinds[0], start)[1]
+    return [h for h in hz if h[0] not in kinds] + [(k, e if k == "exit" else anchor, sev.get(k, 0.5)) for k in kinds]
+
+ALLOWED = {"smoke": ".", "crowd": "D.S", "block": "D."}
+
+def along(w, rng, start, kinds, sevs, path, middle=False):
+    """Hazards on tiles of the distance-only route; an exit hazard damages the route's exit."""
+    out = []
+    for k, sv in zip(kinds, sevs):
+        if k == "exit":
+            out.append((k, path[-1], sv)); continue
+        ok = [t for t in path[1:-1] if w.G.nodes[t]["tile"] in ALLOWED[k]] or path[1:-1] or path[1:]
+        at = ok[len(ok) // 2] if middle else rng.choice(ok)
+        if k == "block" and sv >= 1:      # never seal the only way out: soften to a partial block
+            H = w.G.subgraph(set(w.G) - {at})
+            if not any(e in H and start in H and nx.has_path(H, start, e) for e in w.exits):
+                sv = 0.9
+        out.append((k, at, sv))
+    return out
+
+def cut(w, start):
+    """A ring of hazards, one hop-distance out from the start, that every route to an exit crosses."""
+    hop = nx.single_source_shortest_path_length(w.G, start)
+    d = max(1, min(hop[e] for e in w.exits) // 2)
+    ring = sorted(n for n, h in hop.items() if h == d)
+    return [(("smoke", "crowd", "block")[i % 3], n, 0.5) for i, n in enumerate(ring)] + \
+           [("exit", min(w.exits, key=hop.get), 0.5)]
+
 def reachable(w, start):
     shut = {n for n, v in w.haz["block"].items() if v >= 1}
     part = nx.node_connected_component(w.G.subgraph(set(w.G) - shut), start)
@@ -53,15 +95,25 @@ def scenario(i, s=1):
     far = max(dist[n] for n in rooms)
     start = rng.choice([n for n in rooms if dist[n] >= 0.6 * far])
     sev = ""
+    mode = PLACEMENT[cat][min(j // 7, len(PLACEMENT[cat]) - 1)]
+    path = route(w, start, dist_cost)["path"] if mode != "random" else None
+    if path is None:
+        mode = "random"
     if cat == "single":
-        hz = [(*place(w, rng, KINDS[j % 4], start), 1.0 if j % 8 >= 4 else 0.9)]
+        k, sv = KINDS[j % 4], 1.0 if j % 8 >= 4 else 0.9
+        hz = [(*place(w, rng, k, start), sv)] if mode == "random" else along(w, rng, start, [k], [sv], path, mode == "middle")
     elif cat == "multiple":
-        hz = [(*place(w, rng, k, start), 0.5) for k in KINDS]
+        hz = ([(*place(w, rng, k, start), 0.5) for k in KINDS] if mode == "random" else
+              cut(w, start) if mode == "cut" else along(w, rng, start, KINDS, [0.5] * 4, path))
     else:
         sev = [0.3, 0.6, 0.9][j % 3]
-        hz = [(*place(w, rng, k, start), sev) for k in ("smoke", "crowd", KINDS[2 + setup % 2])]
+        kinds = ("smoke", "crowd", KINDS[2 + setup % 2])
+        hz = [(*place(w, rng, k, start), sev) for k in kinds] if mode == "random" else along(w, rng, start, kinds, [sev] * 3, path)
+    if STACK["chance"] and cat in STACK["categories"] and rng.random() < STACK["chance"]:
+        hz = stack(w, rng, hz, start)
     for h in hz:
         apply(w, *h)
+    w.adj = None                              # hazards changed, so the merged graph must be rebuilt
     for d in m["hall_doors"]:
         if LOCKS_ON and rng.random() < LOCK_CHANCE:
             w.locked.add(d)

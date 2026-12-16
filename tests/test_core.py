@@ -23,3 +23,10 @@ def test_exit_count_and_unreachable_exits():
             assert 2 <= len(scenario(i, k + 1)["world"].exits) <= 3
     s = scenario(0); w = s["world"]; w.haz["block"] = {n: 1.0 for n in w.G if n != s["start"]}
     assert not reachable(w, s["start"]) and route(w, s["start"], dist_cost)["path"] is None
+
+def test_lookup_table_matches_exact_fuzzy():
+    import random
+    rng = random.Random(1)
+    for _ in range(300):
+        h = dict(smoke=rng.random(), crowd=rng.random(), block=rng.random(), exit=rng.random())
+        assert abs(infer(h)[0] - infer_fast(h)) < 0.02
