@@ -1,0 +1,10 @@
+category,algorithm,success
+graded,dijkstra,100.0
+graded,fuzzy,100.0
+graded,weighted,100.0
+multiple,dijkstra,100.0
+multiple,fuzzy,100.0
+multiple,weighted,100.0
+single,dijkstra,100.0
+single,fuzzy,100.0
+single,weighted,100.0

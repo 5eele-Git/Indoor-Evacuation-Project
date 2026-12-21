@@ -137,7 +137,9 @@ class World:
         hs = [self.edge(a, b) for a, b in zip(tiles, tiles[1:])]
         return {k: sum(h[k] for h in hs) / len(hs) for k in hs[0]}
 
-# ---------- hierarchical Mamdani fuzzy ----------
+##################################################
+# ---------- Hierarchical Mamdani Fuzzy ----------
+##################################################
 X = np.linspace(0, 1, 101)
 def trap(x, a, b, c, d):
     up = np.ones_like(x, float) if a == b else np.clip((x - a) / (b - a), 0, 1)

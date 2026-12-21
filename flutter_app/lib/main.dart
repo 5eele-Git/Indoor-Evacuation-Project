@@ -17,13 +17,16 @@ class Home extends StatefulWidget {
 class _HomeState extends State<Home> {
   int id = 1, floor = 0, step = 0;
   int seedSet = 1;
-  String algo = 'fuzzy', filter = 'all';
+  String filter = 'all';
+  Set<String> algos = {'fuzzy'};
   List<int> ids = List.generate(63, (i) => i + 1);
   Map<String, dynamic>? data;
   String? error;
   Timer? timer;
 
-  List get path => data!['routes'][algo]['path'];
+  List<String> get shown => [for (final a in colors.keys) if (algos.contains(a)) a];
+  List pathOf(String a) => data!['routes'][a]['path'];
+  int get maxSteps => shown.isEmpty ? 0 : shown.map((a) => pathOf(a).length - 1).reduce((x, y) => x > y ? x : y);
 
   @override
   void initState() {
@@ -43,13 +46,14 @@ class _HomeState extends State<Home> {
   }
 
   void forward() {
-    if (data == null || step >= path.length - 1) {
+    if (data == null || shown.isEmpty || step >= maxSteps) {
       timer?.cancel();
       return;
     }
     setState(() {
       step++;
-      floor = path[step][0];
+      final lead = pathOf(shown.first);
+      floor = lead[step < lead.length ? step : lead.length - 1][0];
     });
   }
 
@@ -69,8 +73,13 @@ class _HomeState extends State<Home> {
 
   Future<void> inspect(Offset p, double cell) async {
     final x = p.dx ~/ cell, y = p.dy ~/ cell;
-    final i = path.indexWhere((n) => n[0] == floor && n[1] == x && n[2] == y);
-    if (i < 0 || path.length < 2) return;
+    List path = [];
+    var i = -1;
+    for (final a in shown.reversed) {          // prefer the fuzzy route, which the reasoning describes
+      final q = pathOf(a), k = q.indexWhere((n) => n[0] == floor && n[1] == x && n[2] == y);
+      if (k >= 0 && q.length >= 2) { path = q; i = k; break; }
+    }
+    if (i < 0) return;
     final j = i == path.length - 1 ? i - 1 : i;
     String text;
     try {
@@ -142,7 +151,11 @@ class _HomeState extends State<Home> {
                 ]),
                 Wrap(spacing: 6, children: [
                   for (final a in colors.keys)
-                    ChoiceChip(label: Text(a), selected: a == algo, onSelected: (_) { algo = a; reset(); }),
+                    FilterChip(
+                      label: Text(a),
+                      selected: algos.contains(a),
+                      selectedColor: colors[a]!.withOpacity(.3),
+                      onSelected: (on) { on ? algos.add(a) : algos.remove(a); reset(); }),
                   for (var f = 0; f < data!['floors'].length; f++)
                     ChoiceChip(label: Text('Floor $f'), selected: f == floor, onSelected: (_) => setState(() => floor = f)),
                 ]),
@@ -152,7 +165,7 @@ class _HomeState extends State<Home> {
                     onTapUp: (t) => inspect(t.localPosition, cell),
                     child: CustomPaint(
                         size: Size(c.maxWidth, cell * data!['floors'][0].length),
-                        painter: Plan(data!, floor, algo, step)),
+                        painter: Plan(data!, floor, shown, step)),
                   );
                 }),
                 Row(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -165,6 +178,7 @@ class _HomeState extends State<Home> {
                   IconButton(icon: const Icon(Icons.replay), onPressed: reset),
                 ]),
                 for (final e in data!['routes'].entries)
+                  if (algos.contains(e.key))
                   Text('${e.key}: distance ${e.value['distance']}, smoke ${e.value['smoke']}, '
                       'crowd ${e.value['crowd']}, block ${e.value['block']}, ${e.value['ms']} ms'),
               ]),
@@ -172,17 +186,17 @@ class _HomeState extends State<Home> {
 }
 
 class Plan extends CustomPainter {
-  Plan(this.d, this.floor, this.algo, this.step);
+  Plan(this.d, this.floor, this.algos, this.step);
   final Map<String, dynamic> d;
   final int floor, step;
-  final String algo;
+  final List<String> algos;
 
   @override
   void paint(Canvas canvas, Size size) {
     final List rows = d['floors'][floor];
     final s = size.width / rows[0].length;
     final ex = {for (final e in d['exits']) '${e['at'][0]},${e['at'][1]},${e['at'][2]}': (e['integrity'] as num).toDouble()};
-    Offset mid(List n) => Offset((n[1] + .5) * s, (n[2] + .5) * s);
+    Offset mid(List n, [Offset o = Offset.zero]) => Offset((n[1] + .5) * s, (n[2] + .5) * s) + o;
     for (var y = 0; y < rows.length; y++) {
       for (var x = 0; x < rows[y].length; x++) {
         final String c = rows[y][x];
@@ -204,14 +218,23 @@ class Plan extends CustomPainter {
         }
       }
     }
-    final List p = d['routes'][algo]['path'];
-    for (var i = 1; i < p.length; i++) {
-      if (p[i][0] == floor && p[i - 1][0] == floor) {
-        canvas.drawLine(mid(p[i - 1]), mid(p[i]), Paint()..color = colors[algo]!..strokeWidth = 3);
+    for (var k = 0; k < algos.length; k++) {
+      final a = algos[k];
+      final List p = d['routes'][a]['path'];
+      final shift = (k - (algos.length - 1) / 2) * s * .14;   // keeps overlapping routes visible
+      final o = Offset(shift, shift);
+      for (var i = 1; i < p.length; i++) {
+        if (p[i][0] == floor && p[i - 1][0] == floor) {
+          canvas.drawLine(mid(p[i - 1], o), mid(p[i], o), Paint()..color = colors[a]!..strokeWidth = 3);
+        }
+      }
+      final List at = p.isEmpty ? d['start'] : p[step < p.length ? step : p.length - 1];
+      if (at[0] == floor) {
+        canvas.drawCircle(mid(at, o), s * .35, Paint()..color = colors[a]!);
+        canvas.drawCircle(mid(at, o), s * .35, Paint()..color = Colors.black..style = PaintingStyle.stroke..strokeWidth = 1.5);
       }
     }
-    final List at = p.isEmpty ? d['start'] : p[step];
-    if (at[0] == floor) canvas.drawCircle(mid(at), s * .35, Paint()..color = Colors.purple);
+    if (algos.isEmpty && d['start'][0] == floor) canvas.drawCircle(mid(d['start']), s * .35, Paint()..color = Colors.purple);
   }
 
   @override
